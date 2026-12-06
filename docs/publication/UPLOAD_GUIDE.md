@@ -21,8 +21,8 @@ The GitHub repository and CurseForge project are public. GitHub release uploads 
 | Source | https://github.com/1nd1v1d/Forever_Mage_Procs |
 | Issues | https://github.com/1nd1v1d/Forever_Mage_Procs/issues |
 | Website | https://github.com/1nd1v1d/Forever_Mage_Procs#readme |
-| Upload | `dist/ForeverMageProcs-0.5.1-forever.zip` |
-| File display name | Forever Mage Procs 0.5.1 - Forever (Beta) |
+| Upload | `dist/ForeverMageProcs-0.5.2-forever.zip` |
+| File display name | Forever Mage Procs 0.5.2 - Forever (Beta) |
 | File type | **Beta** |
 | Flavor / supported version | **Forever / 1.60.1** only |
 | Changelog | Paste `docs/publication/RELEASE_NOTES.md` |

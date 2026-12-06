@@ -13,12 +13,15 @@ local PROCS = {
 }
 -- Stack icons: spell icon, stack count and remaining seconds, side by side on one movable anchor.
 -- Heating Up (fire, 20 s, 3 stacks in Forever).
--- Arcane Blast (400573, 18 s) is a debuff on the mage. Blizzard forbids filtering player debuffs by spell ID,
--- so this slot takes any debuff the player cast on themself; for a mage that is Arcane Blast.
+-- Arcane Blast (400573, 18 s) is a debuff on the mage. Spell-ID filters never match player debuffs (verified
+-- in game), and without a filter the slot showed permanent self-cast auras such as rested or soul mode.
+-- So the slot only takes self-cast debuffs lasting at most 20 s; permanent auras count as infinite.
+-- shortcut: another short self-cast debuff would still show here; add excludeSpellIDs if one turns up.
 local STACK_ICONS = {
-    { key = "HeatingUp", spellID = 400625, maxStacks = 3, filter = "HELPFUL",
+    { key = "HeatingUp", name = "heatingup", spellID = 400625, maxStacks = 3, filter = "HELPFUL",
         candidateFilters = { includeSpellIDs = { [400625] = true } } },
-    { key = "ArcaneBlast", spellID = 400573, maxStacks = 4, filter = "HARMFUL|PLAYER" },
+    { key = "ArcaneBlast", name = "arcaneblast", spellID = 400573, maxStacks = 4, filter = "HARMFUL|PLAYER",
+        candidateFilters = { maxDuration = 20 } },
 }
 -- Stack icon positions are relative to the wings' center.
 local DEFAULTS = {
@@ -30,7 +33,7 @@ local DEFAULTS = {
 local BASE_GAP = 145
 -- Both procs last 15 s; the preview aura lasts 5 s.
 local DRAIN_SECONDS, PREVIEW_SECONDS = 15, 5
-local VERSION = "0.5.1"
+local VERSION = "0.5.2"
 local L = GetLocale() == "deDE" and {
     preview = "5 Sekunden Vorschau: %s; mit deinen Anzeige-Einstellungen.",
     spellHelp = "Bei abweichender Eisige-Finger-Buff-ID: /fiv spell ID; Standard wiederherstellen: /fiv spell auto",
@@ -48,6 +51,7 @@ local L = GetLocale() == "deDE" and {
     spell = "/fiv spell ID oder /fiv spell auto",
     saved = "Gespeichert. Mit /fiv test ansehen.",
     failed = "Die Forever-Auraanzeige konnte nicht gestartet werden: ",
+    iconFailed = "%s konnte nicht gestartet werden und bleibt ausgeblendet: %s",
     shown = "Anzeigen",
     blink = "Blinken in den letzten 5 Sekunden",
     drain = "Symbol leert sich ueber die gesamte Laufzeit",
@@ -81,6 +85,7 @@ local L = GetLocale() == "deDE" and {
     spell = "/fiv spell ID or /fiv spell auto",
     saved = "Saved. Use /fiv test to preview.",
     failed = "Could not start the Forever aura display: ",
+    iconFailed = "%s could not be started and stays hidden: %s",
     shown = "Show this display",
     blink = "Blink during the last 5 seconds",
     drain = "Icon drains over the whole duration",
@@ -228,7 +233,7 @@ local function ApplySettings()
             element.icon.anchor:SetPoint("CENTER", root, "CENTER", settings[element.x], settings[element.y])
             element.icon.anchor:SetSize(64 * settings[element.scale], 64 * settings[element.scale])
             element.icon.anchor:SetAlpha(settings[element.alpha])
-            element.icon.anchor:SetShown(settings[element.shown])
+            element.icon.anchor:SetShown(settings[element.shown] and not element.icon.failed)
         end
     end
     if container and appliedBlink ~= tostring(settings.blink) .. tostring(settings.drain) .. settings.gap then
@@ -257,7 +262,7 @@ local function StopPreview()
     end
     if container then
         container:Show()
-        for _, slot in ipairs(STACK_ICONS) do slot.container:Show() end
+        for _, slot in ipairs(STACK_ICONS) do if slot.container then slot.container:Show() end end
     end
 end
 
@@ -306,7 +311,7 @@ local function ShowPreview(elements)
     -- Separate, ordinary frames: never fake a buff on the native AuraButton.
     StopPreview()
     container:Hide()
-    for _, slot in ipairs(STACK_ICONS) do slot.container:Hide() end
+    for _, slot in ipairs(STACK_ICONS) do if slot.container then slot.container:Hide() end end
     local generation = previewGeneration
     local duration = C_DurationUtil.CreateDuration()
     duration:SetTimeFromStart(GetTime(), PREVIEW_SECONDS)
@@ -698,35 +703,43 @@ events:SetScript("OnEvent", function(self, event, loadedAddon)
         end
         native:SetUnit("player")
         for _, slot in ipairs(STACK_ICONS) do
-        -- One container per icon, inside its anchor, so the anchor's opacity fades only this icon.
-        slot.container = CreateFrame("AuraContainer", nil, slot.anchor, "CustomAuraContainerTemplate")
-        slot.container:SetAllPoints(slot.anchor)
-        slot.container:EnableMouse(false)
-        slot.container:AddAuraSlot(slot.key, slot.filter, {
-            candidateFilters = slot.candidateFilters,
-            initializeFrame = function(button)
-                -- Size follows the plain anchor frame, so resizing never touches the protected button.
-                button:SetPoint("TOPLEFT", slot.anchor, "TOPLEFT")
-                button:SetPoint("BOTTOMRIGHT", slot.anchor, "BOTTOMRIGHT")
-                button:EnableMouse(false)
-                local icon = button:CreateTexture(nil, "ARTWORK")
-                icon:SetAllPoints(button)
-                button:SetIcon(icon)
-                -- Blizzard's default count hides a single stack, so a rule per stack shows "1" too.
-                local stacks = C_StringUtil.CreateNumericRuleFormatter()
-                for count = 1, 10 do
-                    stacks:AddBreakpoint({ threshold = count, format = tostring(count) })
-                end
-                local count = button:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
-                count:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -2, 2)
-                button:SetApplicationCount(count, { formatter = stacks })
-                -- Empty options: Blizzard's default seconds formatter counts the remaining time down.
-                local remaining = button:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
-                remaining:SetPoint("TOP", button, "BOTTOM", 0, -2)
-                button:SetDurationText(remaining, {})
-            end,
-        })
-        slot.container:SetUnit("player")
+            -- Each icon starts on its own: if the client rejects one, only that icon stays hidden.
+            local iconOk, iconError = pcall(function()
+                -- One container per icon, inside its anchor, so the anchor's opacity fades only this icon.
+                slot.container = CreateFrame("AuraContainer", nil, slot.anchor, "CustomAuraContainerTemplate")
+                slot.container:SetAllPoints(slot.anchor)
+                slot.container:EnableMouse(false)
+                slot.container:AddAuraSlot(slot.key, slot.filter, {
+                    candidateFilters = slot.candidateFilters,
+                    initializeFrame = function(button)
+                        -- Size follows the plain anchor frame, so resizing never touches the protected button.
+                        button:SetPoint("TOPLEFT", slot.anchor, "TOPLEFT")
+                        button:SetPoint("BOTTOMRIGHT", slot.anchor, "BOTTOMRIGHT")
+                        button:EnableMouse(false)
+                        local icon = button:CreateTexture(nil, "ARTWORK")
+                        icon:SetAllPoints(button)
+                        button:SetIcon(icon)
+                        -- Blizzard's default count hides a single stack, so a rule per stack shows "1" too.
+                        local stacks = C_StringUtil.CreateNumericRuleFormatter()
+                        for count = 1, 10 do
+                            stacks:AddBreakpoint({ threshold = count, format = tostring(count) })
+                        end
+                        local count = button:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+                        count:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -2, 2)
+                        button:SetApplicationCount(count, { formatter = stacks })
+                        -- Empty options: Blizzard's default seconds formatter counts the remaining time down.
+                        local remaining = button:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+                        remaining:SetPoint("TOP", button, "BOTTOM", 0, -2)
+                        button:SetDurationText(remaining, {})
+                    end,
+                })
+                slot.container:SetUnit("player")
+            end)
+            if not iconOk then
+                slot.failed = true
+                slot.anchor:Hide()
+                Say(string.format(L.iconFailed, L.names[slot.name], tostring(iconError)))
+            end
         end
         return native
     end)

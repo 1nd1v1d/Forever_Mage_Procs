@@ -3,7 +3,7 @@
 ## Notes: Mage proc alerts: Fingers of Frost and Missile Barrage wings, Heating Up and Arcane Blast stack icons. Formerly Forever Frost Alert. Code generated exclusively by AI. WoW Forever only.
 ## Notes-deDE: Magier-Procs: Fluegel fuer Eisige Finger und Geschosssalve, Stapelsymbole fuer Aufwaermen und Arkanschlag. Frueher Forever Frost Alert. Code ausschliesslich KI-generiert.
 ## Author: 1nd1v1d
-## Version: 0.5.1
+## Version: 0.5.2
 ## X-License: MIT
 ## X-Website: https://github.com/1nd1v1d/Forever_Mage_Procs
 ## Dependencies: Blizzard_AuraContainer, Blizzard_UIPanelTemplates

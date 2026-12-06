@@ -2,6 +2,11 @@
 
 All project-specific source code was generated exclusively by AI, following the maintainer's instructions.
 
+## 0.5.2 - 2026-12-06
+
+- Fixes the **Arcane Blast** icon showing unrelated self-applied auras, such as Forever's rested or soul mode icons, next to the wings. The icon now ignores self-applied debuffs lasting longer than 20 seconds, which includes those permanent auras; Arcane Blast lasts 18 seconds.
+- If the client refuses a stack icon, only that icon stays hidden with a chat message; wings and the other icon keep working.
+
 ## 0.5.1 - 2026-12-06
 
 - Renamed from **Forever Frost Alert** to **Forever Mage Procs**, since it now covers frost, arcane and fire. The addon folder stays `ForeverIcyVeins`, so settings carry over.

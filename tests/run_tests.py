@@ -180,8 +180,15 @@ function methods:AddAuraSlot(key, filter, options)
     nativeSlots = nativeSlots or {}
     self.slots = nativeSlots
     assert(not self.slots[key], "Slot keys must be unique")
-    -- Blizzard ignores spell-ID filters on player debuffs, so that slot must not rely on them.
-    if filter == "HELPFUL" then validateFilters(options.candidateFilters) else assert(options.candidateFilters == nil) end
+    -- Every slot needs a filter: an unfiltered debuff slot shows any self-cast aura. Spell IDs never match
+    -- player debuffs, so the debuff slot must filter by duration instead.
+    if filter == "HELPFUL" then
+        validateFilters(options.candidateFilters)
+    else
+        assert(options.candidateFilters.includeSpellIDs == nil, "Spell-ID filters never match player debuffs")
+        assert(type(options.candidateFilters.maxDuration) == "number", "Debuff slot needs a duration limit")
+    end
+    if rejectDebuffFilters and filter ~= "HELPFUL" then error("debuff filters rejected") end
     local button = CreateFrame("AuraButton", nil, self, "CustomAuraButtonTemplate")
     options.initializeFrame(button)
     assert(button.mouse[1] == false, "Must allow clicks through")
@@ -369,7 +376,8 @@ class AddonTests(unittest.TestCase):
             local heat = nativeContainer.slots.HeatingUp.button
             for _, key in ipairs({ "ArcaneBlast" }) do
                 local slot = nativeContainer.slots[key]
-                assert(slot.filters == nil)
+                -- Arcane Blast lasts 18 s; permanent auras like rested or soul mode must stay out.
+                assert(slot.filters.maxDuration >= 18 and slot.filters.maxDuration < 60)
                 local anchor = slot.button.point[2]
                 assert(anchor ~= heat.point[2] and anchor.point[4] == -76 and anchor.point[5] == 0)
                 Command("pos arcaneblast 10 20")
@@ -669,6 +677,24 @@ class AddonTests(unittest.TestCase):
         reloaded.execute('''
             assert(ForeverIcyVeinsDB.HeatingUpShown == false and ForeverIcyVeinsDB.ArcaneBlastShown == true)
             assert(not nativeContainer.slots.HeatingUp.button.point[2].shown[1])
+        ''')
+
+    def test_rejected_icon_stays_hidden_without_breaking_the_rest(self):
+        lua = client("rejectDebuffFilters = true")
+        lua.execute('''
+            assert(messages[1]:find("Arkanschlag", 1, true) and messages[1]:find("ausgeblendet", 1, true))
+            assert(SlashCmdList.FOREVERICYVEINS and nativeContainer.slots.FingersOfFrostLeft and nativeContainer.slots.HeatingUp)
+            local anchor = nativeContainer.slots.HeatingUp.button.point[2]
+            local blastAnchor
+            for _, frame in ipairs(frames) do
+                if frame.parent == ForeverIcyVeinsFrame and frame ~= anchor and frame.size and frame.size[1] == 64 then blastAnchor = frame end
+            end
+            assert(blastAnchor and not blastAnchor.shown[1])
+            Command("options"); local menu = ForeverFrostAlertOptions
+            menu.tabs[3]:Click(); menu.display:Click(); menu.display:Click()
+            assert(not blastAnchor.shown[1] and anchor.shown[1])
+            menu.preview:Click(); RunTimer(#timers)
+            assert(nativeContainer.shown[1])
         ''')
 
     def test_icons_inherit_old_shared_opacity_once(self):
